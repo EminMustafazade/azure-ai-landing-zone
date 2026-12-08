@@ -1,0 +1,9 @@
+{
+  "if": {
+    "allOf": [
+      { "field": "type", "equals": "Microsoft.CognitiveServices/accounts" },
+      { "field": "Microsoft.CognitiveServices/accounts/disableLocalAuth", "notEquals": true }
+    ]
+  },
+  "then": { "effect": "[parameters('effect')]" }
+}

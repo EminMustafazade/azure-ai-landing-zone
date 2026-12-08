@@ -1,0 +1,32 @@
+<!--
+  Applied to every call on the Azure OpenAI API.
+  - Routes to the private Azure OpenAI backend
+  - Swaps the caller's subscription key for the gateway's managed identity token,
+    so no client ever holds a model credential
+  - Emits token usage per team (product) and subscription to Application Insights
+-->
+<policies>
+  <inbound>
+    <base />
+    <set-backend-service backend-id="aoai" />
+    <set-header name="api-key" exists-action="delete" />
+    <authentication-managed-identity resource="https://cognitiveservices.azure.com" />
+    <azure-openai-emit-token-metric namespace="ai-gateway">
+      <dimension name="Product ID" />
+      <dimension name="Subscription ID" />
+      <dimension name="Operation ID" />
+    </azure-openai-emit-token-metric>
+  </inbound>
+  <backend>
+    <forward-request timeout="120" />
+  </backend>
+  <outbound>
+    <base />
+    <set-header name="x-ai-gateway" exists-action="override">
+      <value>azure-ai-landing-zone</value>
+    </set-header>
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

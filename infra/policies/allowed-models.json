@@ -1,0 +1,9 @@
+{
+  "if": {
+    "allOf": [
+      { "field": "type", "equals": "Microsoft.CognitiveServices/accounts/deployments" },
+      { "field": "Microsoft.CognitiveServices/accounts/deployments/model.name", "notIn": "[parameters('allowedModels')]" }
+    ]
+  },
+  "then": { "effect": "[parameters('effect')]" }
+}

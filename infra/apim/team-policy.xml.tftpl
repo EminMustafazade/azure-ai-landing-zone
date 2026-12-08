@@ -1,0 +1,28 @@
+<!--
+  Per-team policy for ${team}. Each subscription gets its own token bucket.
+  When the bucket is empty the gateway answers 429 with Retry-After and the
+  request never reaches the model.
+-->
+<policies>
+  <inbound>
+    <base />
+    <azure-openai-token-limit
+      counter-key="@(context.Subscription.Id)"
+      tokens-per-minute="${tokens_per_minute}"
+      estimate-prompt-tokens="false"
+      remaining-tokens-header-name="x-ratelimit-remaining-tokens"
+      tokens-consumed-header-name="x-tokens-consumed" />
+    <set-header name="x-team" exists-action="override">
+      <value>${team}</value>
+    </set-header>
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>
