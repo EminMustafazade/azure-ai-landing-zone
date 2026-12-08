@@ -45,7 +45,28 @@ jobs:
           terraform_version: 1.9.8
           terraform_wrapper: false
 
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check access to Terraform state
+        timeout-minutes: 5
+        run: |
+          # Fails fast with the real error instead of letting terraform init retry quietly.
+          for i in 1 2 3 4 5 6; do
+            if az storage blob list --auth-mode login \
+                 --account-name "${{ vars.TFSTATE_SA }}" -c "${{ vars.TFSTATE_CONTAINER }}" \
+                 --num-results 1 -o none; then
+              echo "State storage reachable"; exit 0
+            fi
+            echo "No access yet (RBAC can take a few minutes to apply), retrying in 30s"; sleep 30
+          done
+          exit 1
+
       - name: terraform init
+        timeout-minutes: 10
         run: |
           terraform init -input=false \
             -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}" \
