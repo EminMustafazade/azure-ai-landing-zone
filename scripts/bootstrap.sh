@@ -53,15 +53,24 @@ SP_ID=$(az ad sp list --filter "appId eq '$APP_ID'" --query "[0].id" -o tsv)
 if [ -z "$SP_ID" ]; then
   SP_ID=$(az ad sp create --id "$APP_ID" --query id -o tsv)
 fi
-FIC_NAME="github-main"
-if ! az ad app federated-credential list --id "$APP_ID" --query "[].name" -o tsv | grep -qx "$FIC_NAME"; then
-  az ad app federated-credential create --id "$APP_ID" --parameters "{
-    \"name\": \"$FIC_NAME\",
-    \"issuer\": \"https://token.actions.githubusercontent.com\",
-    \"subject\": \"repo:$REPO:ref:refs/heads/main\",
-    \"audiences\": [\"api://AzureADTokenExchange\"]
-  }" -o none
-fi
+# GitHub can send either the classic subject (repo:owner/name:...) or the newer
+# immutable one that includes the owner and repo IDs. Register both.
+REPO_IDS=$(gh api "repos/$REPO" --jq '"\(.owner.id) \(.id)"')
+OWNER_ID=${REPO_IDS% *}
+REPO_ID=${REPO_IDS#* }
+add_fic() {
+  local name="$1" subject="$2"
+  if ! az ad app federated-credential list --id "$APP_ID" --query "[].name" -o tsv | grep -qx "$name"; then
+    az ad app federated-credential create --id "$APP_ID" --parameters "{
+      \"name\": \"$name\",
+      \"issuer\": \"https://token.actions.githubusercontent.com\",
+      \"subject\": \"$subject\",
+      \"audiences\": [\"api://AzureADTokenExchange\"]
+    }" -o none
+  fi
+}
+add_fic "github-main" "repo:$REPO:ref:refs/heads/main"
+add_fic "github-main-ids" "repo:${REPO%%/*}@${OWNER_ID}/${REPO#*/}@${REPO_ID}:ref:refs/heads/main"
 echo "  client id $APP_ID"
 
 echo "Role assignments (waiting for the service principal to replicate)"
