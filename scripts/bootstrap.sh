@@ -35,7 +35,7 @@ echo "Terraform state storage"
 az group create -n "$STATE_RG" -l "$LOCATION" --tags workload=ai-landing-zone purpose=tfstate -o none
 STATE_SA=$(az storage account list -g "$STATE_RG" --query "[0].name" -o tsv)
 if [ -z "$STATE_SA" ]; then
-  STATE_SA="stailz$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
+  STATE_SA="stailz$(openssl rand -hex 4)"
   az storage account create -n "$STATE_SA" -g "$STATE_RG" -l "$LOCATION" \
     --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
     --allow-blob-public-access false --allow-shared-key-access false -o none
