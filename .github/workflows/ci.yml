@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - name: terraform test (plan-level, mocked providers)
+        run: terraform test
+      - run: tflint --init && tflint --format compact
+      - name: checkov
+        run: |
+          pip install --quiet checkov
+          checkov -d . --framework terraform --quiet --compact
+
+  python:
+    name: Smoke test unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest && pytest -q tests
+
+  ai-review:
+    name: AI review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: EminMustafazade/ai-terraform-pr-reviewer@main
+        with:
+          working-directory: infra
+          ai-endpoint: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          ai-api-key: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          model: ${{ vars.AZURE_OPENAI_DEPLOYMENT || 'gpt-5-mini' }}

@@ -1,0 +1,74 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        default: plan
+        options:
+          - plan
+          - apply
+          - apply-test-destroy
+          - destroy
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ai-landing-zone
+  cancel-in-progress: false
+
+env:
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  ARM_USE_OIDC: "true"
+  ARM_USE_AZUREAD: "true"
+  TF_VAR_publisher_email: ${{ vars.PUBLISHER_EMAIL }}
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_SA }}" \
+            -backend-config="container_name=${{ vars.TFSTATE_CONTAINER }}" \
+            -backend-config="key=ai-landing-zone.tfstate" \
+            -backend-config="use_azuread_auth=true" \
+            -backend-config="use_oidc=true"
+
+      - name: terraform plan
+        if: inputs.action != 'destroy'
+        run: terraform plan -input=false -out=tfplan
+
+      - name: terraform apply
+        if: inputs.action == 'apply' || inputs.action == 'apply-test-destroy'
+        run: terraform apply -input=false -auto-approve tfplan
+
+      - name: Smoke test
+        if: inputs.action == 'apply' || inputs.action == 'apply-test-destroy'
+        run: |
+          terraform output -json > "$RUNNER_TEMP/outputs.json"
+          python3 ../scripts/smoke_test.py "$RUNNER_TEMP/outputs.json"
+
+      - name: terraform destroy
+        if: always() && (inputs.action == 'destroy' || inputs.action == 'apply-test-destroy')
+        run: terraform destroy -input=false -auto-approve
