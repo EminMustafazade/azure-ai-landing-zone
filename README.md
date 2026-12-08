@@ -97,6 +97,24 @@ CI also runs `fmt`, `validate`, `tflint` and `checkov` (55 passed, 3 skipped wit
 
 The results land in the GitHub Actions job summary.
 
+## Results from a live run
+
+From a real `apply-test-destroy` run (gpt-5-mini, East US 2, two teams):
+
+| Check | Result |
+|---|---|
+| Gateway without a key | 401 |
+| `support-bot` key | 200, token usage and remaining budget in headers |
+| `finance-analytics` key | 200 |
+| `finance-analytics` at 1,500 TPM, repeated calls | 429 after 12 calls (about 2,486 tokens), `Retry-After: 13` |
+| Deploy time | about 7 minutes, most of it API Management |
+
+Gotchas hit along the way:
+
+- **An anonymous request can't prove network isolation.** Azure OpenAI answers 401 to a request with no credentials before it evaluates network rules, so "401 from the internet" says nothing about whether the endpoint is private. The smoke test now calls the model directly with a token for an identity that holds the OpenAI User role. The only acceptable answer is 403.
+- **GitHub OIDC subjects can include owner and repo IDs** (`repo:owner@123/name@456:ref:...`). A federated credential that only matches `repo:owner/name:...` fails with AADSTS700213. `bootstrap.sh` registers both forms.
+- **Azure flags rapid deploy/destroy cycles of Azure OpenAI deployments.** After several cycles in about an hour, creating the deployment failed with "Our system has detected this request as unusual activity for your account". Space test runs out.
+
 ## Deploying
 
 1. **One-time setup.** From Azure Cloud Shell (bash):
