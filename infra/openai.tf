@@ -118,3 +118,15 @@ resource "azurerm_monitor_diagnostic_setting" "openai" {
     category = "AllMetrics"
   }
 }
+
+# Lets the deploying identity call the model, only so the smoke test can prove that even a
+# fully authorized caller is blocked when it comes from outside the private network.
+data "azurerm_client_config" "current" {}
+
+resource "azurerm_role_assignment" "deployer_openai_user" {
+  count = var.grant_deployer_data_access ? 1 : 0
+
+  scope                = azurerm_cognitive_account.openai.id
+  role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = data.azurerm_client_config.current.object_id
+}

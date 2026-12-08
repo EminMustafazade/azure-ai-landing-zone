@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -102,16 +103,48 @@ def usage_tokens(resp: Response) -> int:
 # --------------------------------------------------------------------------- #
 # Checks
 # --------------------------------------------------------------------------- #
-def check_direct_access_blocked(report: Report, openai_endpoint: str, model: str) -> None:
+def entra_token() -> str | None:
+    """Data-plane token for the current az login (the pipeline identity), if available."""
+    try:
+        out = subprocess.run(
+            ["az", "account", "get-access-token", "--resource", "https://cognitiveservices.azure.com",
+             "--query", "accessToken", "-o", "tsv"],
+            capture_output=True, text=True, timeout=60, check=True)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def error_text(resp: "Response") -> str:
+    if isinstance(resp.body, dict):
+        err = resp.body.get("error") or {}
+        if isinstance(err, dict):
+            return f"{err.get('code', '')} {err.get('message', '')}".strip()
+    return str(resp.body)[:200]
+
+
+def check_direct_access_blocked(report: Report, openai_endpoint: str, model: str,
+                                token: str | None = None) -> None:
+    """Call the model straight from the internet with a VALID Entra token.
+
+    Without credentials Azure answers 401 before it looks at network rules, which proves
+    nothing. With a token for an identity that holds the OpenAI User role, the only thing
+    left that can stop the call is the network: expect 403.
+    """
     url = openai_endpoint.rstrip("/") + "/openai/v1/chat/completions"
-    resp = post(url, chat_payload(model, "ping", 5))
-    # 403 = network blocked (public access disabled). 401 would mean the endpoint is
-    # reachable and only auth stopped us, which is not good enough.
-    passed = resp.status == 403 or resp.status == 0
-    detail = f"direct call returned {resp.status or 'no connection'}"
-    if resp.status == 401:
-        detail += " (endpoint is publicly reachable)"
-    report.add("Model not reachable from internet", passed, detail)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    resp = post(url, chat_payload(model, "ping", 5), headers)
+    detail = f"authorized direct call returned {resp.status or 'no connection'}"
+    if not token:
+        report.add("Model not reachable from internet", False, "could not get an Entra token to test with")
+        return
+    if resp.status in (0, 403):
+        msg = error_text(resp)
+        report.add("Model not reachable from internet", True, detail + (f" ({msg[:90]})" if msg else ""))
+    elif resp.status == 200:
+        report.add("Model not reachable from internet", False, detail + ": the model answered from the internet")
+    else:
+        report.add("Model not reachable from internet", False, f"{detail}: {error_text(resp)[:120]}")
 
 
 def check_gateway_requires_key(report: Report, gateway: str, model: str) -> None:
@@ -177,7 +210,7 @@ def run(outputs: dict) -> Report:
     keys: dict = value(outputs, "team_keys")
     teams: dict = value(outputs, "teams")
 
-    check_direct_access_blocked(report, openai_endpoint, model)
+    check_direct_access_blocked(report, openai_endpoint, model, entra_token())
     check_gateway_requires_key(report, gateway, model)
     for team, key in keys.items():
         check_team_access(report, gateway, model, team, key)

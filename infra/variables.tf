@@ -134,3 +134,9 @@ variable "price_per_1k_tokens" {
     completion = 0.002
   }
 }
+
+variable "grant_deployer_data_access" {
+  description = "Give the deploying identity the OpenAI User role so the smoke test can call the model directly with a valid token (and prove the network still blocks it)."
+  type        = bool
+  default     = true
+}

@@ -7,19 +7,38 @@ import smoke_test as st  # noqa: E402
 OK = st.Response(200, {"x-ratelimit-remaining-tokens": "5800"}, {"usage": {"total_tokens": 42}})
 
 
-def test_direct_access_403_passes(monkeypatch):
-    monkeypatch.setattr(st, "post", lambda *a, **k: st.Response(403, {}, {"error": "public access disabled"}))
+def test_direct_access_403_with_valid_token_passes(monkeypatch):
+    seen = {}
+
+    def fake_post(url, payload, headers=None):
+        seen.update(headers or {})
+        return st.Response(403, {}, {"error": {"code": "403", "message": "Public access is disabled."}})
+
+    monkeypatch.setattr(st, "post", fake_post)
     r = st.Report()
-    st.check_direct_access_blocked(r, "https://oai.openai.azure.com/", "m")
-    assert r.ok
+    st.check_direct_access_blocked(r, "https://oai.openai.azure.com/", "m", token="tok")
+    assert r.ok and seen["Authorization"] == "Bearer tok"
+    assert "Public access is disabled" in r.results[0].detail
 
 
-def test_direct_access_401_fails(monkeypatch):
-    monkeypatch.setattr(st, "post", lambda *a, **k: st.Response(401, {}, {}))
+def test_direct_access_200_fails(monkeypatch):
+    monkeypatch.setattr(st, "post", lambda *a, **k: OK)
     r = st.Report()
-    st.check_direct_access_blocked(r, "https://oai.openai.azure.com/", "m")
+    st.check_direct_access_blocked(r, "https://oai.openai.azure.com/", "m", token="tok")
+    assert not r.ok and "answered from the internet" in r.results[0].detail
+
+
+def test_direct_access_401_is_not_proof(monkeypatch):
+    monkeypatch.setattr(st, "post", lambda *a, **k: st.Response(401, {}, {"error": {"code": "PermissionDenied"}}))
+    r = st.Report()
+    st.check_direct_access_blocked(r, "https://oai.openai.azure.com/", "m", token="tok")
     assert not r.ok
-    assert "publicly reachable" in r.results[0].detail
+
+
+def test_direct_access_without_token_fails_loudly(monkeypatch):
+    r = st.Report()
+    st.check_direct_access_blocked(r, "https://oai.openai.azure.com/", "m", token=None)
+    assert not r.ok and "Entra token" in r.results[0].detail
 
 
 def test_gateway_requires_key(monkeypatch):
