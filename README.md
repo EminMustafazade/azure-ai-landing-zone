@@ -114,6 +114,7 @@ Gotchas hit along the way:
 - **An anonymous request can't prove network isolation.** Azure OpenAI answers 401 to a request with no credentials before it evaluates network rules, so "401 from the internet" says nothing about whether the endpoint is private. The smoke test now calls the model directly with a token for an identity that holds the OpenAI User role. The only acceptable answer is 403.
 - **GitHub OIDC subjects can include owner and repo IDs** (`repo:owner@123/name@456:ref:...`). A federated credential that only matches `repo:owner/name:...` fails with AADSTS700213. `bootstrap.sh` registers both forms.
 - **Azure flags rapid deploy/destroy cycles of Azure OpenAI deployments.** After several cycles in about an hour, creating the deployment failed with "Our system has detected this request as unusual activity for your account". Space test runs out.
+- **"Created" does not mean "ready" for Azure OpenAI.** The account can still be provisioning when Terraform moves on, and a private endpoint attached then fails with `AccountProvisioningStateInvalid`. The private endpoint now waits for the model deployment, which only succeeds once the account is ready. A failed create like that never reaches Terraform state, so the destroy step also falls back to deleting the resource group.
 
 ## Deploying
 

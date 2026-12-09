@@ -90,6 +90,27 @@ jobs:
           terraform output -json > "$RUNNER_TEMP/outputs.json"
           python3 ../scripts/smoke_test.py "$RUNNER_TEMP/outputs.json"
 
-      - name: terraform destroy
+      - name: Remember resource group
+        id: rg
         if: always() && (inputs.action == 'destroy' || inputs.action == 'apply-test-destroy')
+        run: |
+          name=$(terraform state show -no-color azurerm_resource_group.ai 2>/dev/null | awk '$1 == "name" {gsub(/"/, "", $3); print $3}')
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Resource group: ${name:-none in state}"
+
+      - name: terraform destroy
+        id: destroy
+        if: always() && (inputs.action == 'destroy' || inputs.action == 'apply-test-destroy')
+        continue-on-error: true
         run: terraform destroy -input=false -auto-approve
+
+      # A resource whose create failed halfway (so it never made it into state) can block
+      # terraform destroy. Delete the whole resource group, then let terraform finish cleanly.
+      - name: Clean up leftovers
+        if: always() && steps.destroy.outcome == 'failure'
+        run: |
+          if [ -n "${{ steps.rg.outputs.name }}" ] && az group exists --name "${{ steps.rg.outputs.name }}" | grep -q true; then
+            echo "terraform destroy failed, deleting ${{ steps.rg.outputs.name }} directly"
+            az group delete --name "${{ steps.rg.outputs.name }}" --yes
+          fi
+          terraform destroy -input=false -auto-approve

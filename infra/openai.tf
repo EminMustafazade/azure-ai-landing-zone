@@ -103,6 +103,11 @@ resource "azurerm_private_endpoint" "openai" {
     name                 = "openai"
     private_dns_zone_ids = [azurerm_private_dns_zone.openai.id]
   }
+
+  # Azure can report the account as created while it is still provisioning ("Accepted"),
+  # and a private endpoint attached at that moment fails with AccountProvisioningStateInvalid.
+  # The model deployment only succeeds once the account is fully ready, so wait for it.
+  depends_on = [azurerm_cognitive_deployment.model]
 }
 
 resource "azurerm_monitor_diagnostic_setting" "openai" {
