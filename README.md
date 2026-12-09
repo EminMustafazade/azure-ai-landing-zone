@@ -99,15 +99,17 @@ The results land in the GitHub Actions job summary.
 
 ## Results from a live run
 
-From a real `apply-test-destroy` run (gpt-5-mini, East US 2, two teams):
+From a real `apply-test-destroy` run ([run 48233171239](https://github.com/EminMustafazade/azure-ai-landing-zone/actions/runs/48233171239): gpt-5-mini, East US 2, two teams). All five checks passed:
 
 | Check | Result |
 |---|---|
+| Azure OpenAI called directly with a valid, authorized token | 403, "Public access is disabled" |
 | Gateway without a key | 401 |
 | `support-bot` key | 200, token usage and remaining budget in headers |
 | `finance-analytics` key | 200 |
-| `finance-analytics` at 1,500 TPM, repeated calls | 429 after 12 calls (about 2,486 tokens), `Retry-After: 13` |
-| Deploy time | about 7 minutes, most of it API Management |
+| `finance-analytics` at 1,500 TPM, repeated calls | 429 after 11 calls (about 2,310 tokens), `Retry-After: 7` |
+| Apply | 52 resources in about 5 minutes |
+| Destroy | 52 resources, nothing left behind |
 
 Gotchas hit along the way:
 
